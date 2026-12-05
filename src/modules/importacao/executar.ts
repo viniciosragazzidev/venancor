@@ -1,4 +1,4 @@
-import { and, eq, notInArray } from "drizzle-orm";
+import { and, eq, gte, notInArray } from "drizzle-orm";
 import { z } from "zod";
 import { formatarCentavos } from "@/components/admin/format";
 import { db } from "@/db/client";
@@ -14,6 +14,12 @@ import { criarOrdemComo } from "@/modules/ordens/criar";
 import { linkWhatsApp, mensagemPropostaWhatsApp } from "@/modules/ordens/mensagem-whatsapp";
 
 export const MAX_FAMILIAS_POR_CHAMADA = 15;
+
+/** Início do mês corrente em Brasília (UTC-3): a cobrança é mensal, então só pula quem já tem a deste mês. */
+function inicioDoMes() {
+  const agora = new Date(Date.now() - 3 * 3_600_000);
+  return new Date(Date.UTC(agora.getUTCFullYear(), agora.getUTCMonth(), 1, 3));
+}
 
 const texto = z.string().trim().min(1).max(160);
 const dataIso = z.iso.date();
@@ -56,7 +62,7 @@ export interface ResultadoFamilia {
 /**
  * Para cada família: acha ou cria o cliente (por CPF) e os dependentes, e cria UMA ordem com o valor
  * da planilha. Não envia nada ao cliente. Repetir o mesmo arquivo não duplica: quem já tem ordem
- * aberta no mesmo plano é pulado. Cada família é isolada (uma falha não derruba as outras).
+ * deste mês (não cancelada/expirada) no mesmo plano é pulado. Cada família é isolada (uma falha não derruba as outras).
  */
 export async function importarFamilias(
   entrada: ImportacaoInput,
@@ -150,6 +156,7 @@ async function importarFamilia(
         eq(ordens.clienteId, cliente.id),
         eq(ordens.planoId, dados.planoId),
         notInArray(ordens.status, ["cancelada", "expirada"]),
+        gte(ordens.criadoEm, inicioDoMes()),
       ),
     )
     .limit(1);
