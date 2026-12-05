@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  FileSpreadsheetIcon,
   Building2Icon,
   ClipboardListIcon,
   FileTextIcon,
@@ -25,6 +26,7 @@ const navItems: NavItem[] = [
   { href: "/painel", label: "Dashboard", icon: LayoutDashboardIcon },
   { href: "/painel/ordens", label: "Ordens", icon: ClipboardListIcon },
   { href: "/painel/clientes", label: "Clientes", icon: UsersIcon },
+  { href: "/painel/importar", label: "Importar planilha", icon: FileSpreadsheetIcon },
   { href: "/painel/planos", label: "Planos", icon: HeartPulseIcon },
   { href: "/painel/operadoras", label: "Operadoras", icon: Building2Icon },
   { href: "/painel/modelos-contrato", label: "Modelos de contrato", icon: FileTextIcon },

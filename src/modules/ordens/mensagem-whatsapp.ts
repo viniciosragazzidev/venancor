@@ -17,12 +17,25 @@ export function mensagemPropostaWhatsApp(dados: {
   valorSemDesconto?: string | null;
   formasPagamento: readonly string[];
   link: string;
+  /** false = ordem sem assinatura (cobrança de cliente já contratado): a mensagem não fala em assinar. */
+  exigeAssinatura?: boolean;
 }) {
   const primeiroNome = dados.nomeCliente.trim().split(/\s+/)[0] ?? "";
   const formas = listaFormas(dados.formasPagamento);
   const composicao = dados.valorSemDesconto
     ? `de *${dados.valorSemDesconto}* por *${dados.valor}*`
     : `no valor de *${dados.valor}*`;
+  if (dados.exigeAssinatura === false)
+    return [
+      `Olá, ${primeiroNome}! Tudo bem?`,
+      "",
+      `Segue a cobrança do seu plano *${dados.plano}* ${composicao}.`,
+      "",
+      `Pelo link abaixo você confere o resumo e paga${formas ? ` por ${formas}` : ""}:`,
+      dados.link,
+      "",
+      "Qualquer dúvida, é só responder esta mensagem.",
+    ].join("\n");
   return [
     `Olá, ${primeiroNome}! Tudo bem?`,
     "",
