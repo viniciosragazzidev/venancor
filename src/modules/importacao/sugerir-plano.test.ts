@@ -36,6 +36,20 @@ describe("sugerirPlano", () => {
     expect(sugerirPlano({ nome: "BRADESCO DOC 1", titulo: null }, so)).toBe("y");
   });
 
+  it("usa o código do plano quando o número do DOC só aparece nele", () => {
+    const reais = [
+      { id: "top", rotulo: "Bradesco Dental Bradesco Dental Premium Top bradesco-dental-doc-3" },
+      { id: "p1", rotulo: "Bradesco Dental Bradesco Dental Padrão Doc 1 bradesco-dental-doc-1" },
+      { id: "w", rotulo: "Bradesco Dental DOC WHITE 501.398/25-4" },
+    ];
+    expect(
+      sugerirPlano({ nome: "BRADESCO DOC 3", titulo: "LAYOUT BRADESCO ODONTO DOC 3" }, reais),
+    ).toBe("top");
+    expect(
+      sugerirPlano({ nome: "BRADESCO  DOC 1", titulo: "LAYOUT BRADESCO ODONTO DOC 1" }, reais),
+    ).toBe("p1");
+  });
+
   it("não chuta quando nada combina o suficiente", () => {
     expect(sugerirPlano({ nome: "VIGÊNCIA", titulo: "VIGÊNCIA BRADESCO" }, planos)).toBeNull();
     expect(sugerirPlano({ nome: "OUTRA", titulo: null }, planos)).toBeNull();

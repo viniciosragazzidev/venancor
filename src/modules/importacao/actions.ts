@@ -40,7 +40,12 @@ export async function analisarPlanilha(
     }
 
     const planosAtivos = await db
-      .select({ id: planos.id, nome: planos.nome, operadora: operadoras.nome })
+      .select({
+        id: planos.id,
+        nome: planos.nome,
+        codigo: planos.codigo,
+        operadora: operadoras.nome,
+      })
       .from(planos)
       .innerJoin(operadoras, eq(operadoras.id, planos.operadoraId))
       .where(eq(planos.ativo, true))
@@ -64,7 +69,7 @@ export async function analisarPlanilha(
         ...aba,
         planoSugeridoId: sugerirPlano(
           aba,
-          planosAtivos.map((p) => ({ id: p.id, rotulo: `${p.operadora} ${p.nome}` })),
+          planosAtivos.map((p) => ({ id: p.id, rotulo: `${p.operadora} ${p.nome} ${p.codigo}` })),
         ),
         cpfsJaCadastrados: aba.familias
           .map((f) => f.titular.cpf)

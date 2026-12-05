@@ -18,7 +18,7 @@ function tokens(texto: string): Set<string> {
  * Sugere o plano cujo nome mais combina com o nome/título da aba (ex.: "LAYOUT BRADESCO ODONTO DOC 1"
  * → "Bradesco Dental DOC 1"). Só sugere quando há um vencedor claro; senão o admin escolhe.
  */
-const docDe = (texto: string) => /\bDOC\s*(\d+)/.exec(normalizar(texto))?.[1] ?? null;
+const docDe = (texto: string) => /\bDOC[\s-]*(\d+)/.exec(normalizar(texto))?.[1] ?? null;
 
 export function sugerirPlano(
   aba: { nome: string; titulo: string | null },
