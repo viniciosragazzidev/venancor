@@ -36,7 +36,6 @@ export const importacaoSchema = z.object({
   opcoes: z.object({
     formasPagamento: z.array(z.enum(metodoPagamento.enumValues)).min(1),
     validadeDias: z.int().min(1).max(30),
-    exigeAssinatura: z.boolean(),
     diaVencimento: z.int().min(1).max(28).nullable().optional(),
   }),
   familias: z.array(familiaImportacaoSchema).min(1).max(MAX_FAMILIAS_POR_CHAMADA),
@@ -102,6 +101,8 @@ async function importarFamilia(
 ): Promise<Omit<ResultadoFamilia, "cpf" | "nome">> {
   const { titular } = familia;
   let [cliente] = await db.select().from(clientes).where(eq(clientes.cpf, titular.cpf)).limit(1);
+  // Cliente novo assina o contrato antes de pagar; quem já era cadastrado paga direto.
+  const exigeAssinatura = !cliente;
   if (!cliente) {
     [cliente] = await db
       .insert(clientes)
@@ -167,7 +168,7 @@ async function importarFamilia(
       descontoObs: "Valor da planilha de importação",
       formasPagamento: dados.opcoes.formasPagamento,
       validadeDias: dados.opcoes.validadeDias,
-      exigeAssinatura: dados.opcoes.exigeAssinatura,
+      exigeAssinatura,
       diaVencimento: dados.opcoes.diaVencimento ?? null,
     },
     adminId,
@@ -178,7 +179,7 @@ async function importarFamilia(
     valor: formatarCentavos(ordem.valorCobrado),
     formasPagamento: dados.opcoes.formasPagamento,
     link,
-    exigeAssinatura: dados.opcoes.exigeAssinatura,
+    exigeAssinatura,
   });
   return {
     situacao: "criada",

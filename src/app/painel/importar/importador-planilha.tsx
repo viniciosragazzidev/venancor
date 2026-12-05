@@ -19,7 +19,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
 import {
   Table,
   TableBody,
@@ -61,7 +60,6 @@ export function ImportadorPlanilha() {
     cartao: false,
   });
   const [validadeDias, setValidadeDias] = useState("30");
-  const [exigeAssinatura, setExigeAssinatura] = useState(false);
   const [diaVencimento, setDiaVencimento] = useState("");
   const [confirmando, setConfirmando] = useState(false);
   const [progresso, setProgresso] = useState<{ feitos: number; total: number } | null>(null);
@@ -131,7 +129,6 @@ export function ImportadorPlanilha() {
           opcoes: {
             formasPagamento: formasEscolhidas,
             validadeDias: Number(validadeDias),
-            exigeAssinatura,
             diaVencimento: dia,
           },
           familias: bloco.map(({ familia }) => ({
@@ -333,19 +330,12 @@ export function ImportadorPlanilha() {
                   className={inputPill}
                 />
               </Campo>
-              <div className="flex items-start gap-3 rounded-2xl border p-4">
-                <Switch
-                  checked={exigeAssinatura}
-                  onCheckedChange={setExigeAssinatura}
-                  aria-label="Exigir assinatura do contrato"
-                />
-                <div className="flex flex-col gap-0.5">
-                  <Label className="text-sm font-medium">Exigir assinatura do contrato</Label>
-                  <p className="text-xs text-muted-foreground">
-                    Desligado: o cliente abre o link e paga direto (clientes já contratados).
-                    Ligado: assina com código no WhatsApp antes de pagar.
-                  </p>
-                </div>
+              <div className="flex flex-col gap-0.5 rounded-2xl border p-4">
+                <Label className="text-sm font-medium">Assinatura do contrato</Label>
+                <p className="text-xs text-muted-foreground">
+                  Automático: cliente novo (CPF ainda não cadastrado) assina com código no WhatsApp
+                  antes de pagar; cliente já cadastrado abre o link e paga direto.
+                </p>
               </div>
             </CardContent>
           </Card>
