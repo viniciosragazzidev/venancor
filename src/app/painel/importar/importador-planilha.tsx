@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { VALIDADE_PADRAO_DIAS } from "@/modules/ordens/formulario";
 import { Label } from "@/components/ui/label";
 import {
   Table,
@@ -59,7 +60,7 @@ export function ImportadorPlanilha() {
     pix: true,
     cartao: false,
   });
-  const [validadeDias, setValidadeDias] = useState("30");
+  const [validadeDias, setValidadeDias] = useState(String(VALIDADE_PADRAO_DIAS));
   const [diaVencimento, setDiaVencimento] = useState("");
   const [confirmando, setConfirmando] = useState(false);
   const [progresso, setProgresso] = useState<{ feitos: number; total: number } | null>(null);
