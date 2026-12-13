@@ -216,6 +216,8 @@ export const ordens = pgTable(
     // null = vigência imediata (a partir do pagamento).
     vigenciaInicio: date("vigencia_inicio"),
     diaVencimento: integer("dia_vencimento"),
+    /** Due date of the first charge, chosen on "Gerar novo link". Null = 3 days after the client generates it. */
+    vencimentoPagamento: date("vencimento_pagamento"),
     contratoModeloId: uuid("contrato_modelo_id").references(() => contratoModelos.id),
     status: ordemStatus("status").default("rascunho").notNull(),
     exigeAssinatura: boolean("exige_assinatura").default(true).notNull(),

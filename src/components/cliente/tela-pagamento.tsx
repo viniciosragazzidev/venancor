@@ -54,7 +54,7 @@ export function TelaPagamento({
   const [simulando, setSimulando] = useState(false);
 
   const total = ordem.valor_cobrado;
-  const vencimento = cobrancas.pix?.vencimento ?? ordem.expira_em;
+  const vencimento = cobrancas.pix?.vencimento ?? ordem.vencimento_pagamento ?? ordem.expira_em;
 
   async function gerarCobranca(metodo: MetodoPagamento, parcelasAtual?: number) {
     setGerando(metodo);
@@ -62,7 +62,11 @@ export function TelaPagamento({
       const cobranca = await onIniciarPagamento(metodo, parcelasAtual);
       setCobrancas((atual) => ({ ...atual, [metodo]: cobranca }));
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "O pagamento não foi iniciado. Confira a conexão e tente novamente.");
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "O pagamento não foi iniciado. Confira a conexão e tente novamente.",
+      );
     } finally {
       setGerando(null);
     }
@@ -325,7 +329,11 @@ export function TelaPagamento({
             try {
               await onSimularPagamento(cobrancas[metodoAtual]!.id);
             } catch (error) {
-              toast.error(error instanceof Error ? error.message : "A simulação não foi concluída. Confira o modo de teste e tente novamente.");
+              toast.error(
+                error instanceof Error
+                  ? error.message
+                  : "A simulação não foi concluída. Confira o modo de teste e tente novamente.",
+              );
             } finally {
               setSimulando(false);
             }

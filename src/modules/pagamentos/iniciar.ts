@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { assinaturas, auditoria, clientes, ordens, pagamentos } from "@/db/schema";
 import { mensagemPropostaIndisponivel, resolverToken } from "@/modules/ordens/cliente";
+import { vencimentoDaCobranca } from "@/modules/ordens/novo-link";
 import { getPaymentProvider, type Metodo } from "@/providers/payment";
 import { erroAsaasEhDadoCadastro } from "@/providers/payment/erros";
 import { assertPodeIniciarPagamento, criarCobrancaSeAssinada } from "./guard";
@@ -48,10 +49,13 @@ export async function iniciarPagamento(
     .from(assinaturas)
     .where(eq(assinaturas.ordemId, resolucao.dados.id))
     .limit(1);
-  if (!ordem) throw new ErroNegocio("Esta proposta não está mais disponível. Fale com seu corretor.");
+  if (!ordem)
+    throw new ErroNegocio("Esta proposta não está mais disponível. Fale com seu corretor.");
   assertPodeIniciarPagamento(ordem.status, Boolean(assinatura), ordem.exigeAssinatura);
   if (!ordem.formasPagamento.includes(metodo))
-    throw new ErroNegocio("Esta forma de pagamento não está disponível para a proposta. Escolha uma das opções exibidas.");
+    throw new ErroNegocio(
+      "Esta forma de pagamento não está disponível para a proposta. Escolha uma das opções exibidas.",
+    );
   if (
     !Number.isInteger(parcelas) ||
     parcelas < 1 ||
@@ -76,8 +80,11 @@ export async function iniciarPagamento(
     .from(clientes)
     .where(eq(clientes.id, ordem.clienteId))
     .limit(1);
-  if (!cliente) throw new ErroNegocio("Os dados do cliente desta proposta não estão disponíveis. Fale com seu corretor.");
-  const vencimento = new Date(Date.now() + 3 * 86_400_000);
+  if (!cliente)
+    throw new ErroNegocio(
+      "Os dados do cliente desta proposta não estão disponíveis. Fale com seu corretor.",
+    );
+  const vencimento = vencimentoDaCobranca(ordem.vencimentoPagamento);
   const provider = getPaymentProvider();
   let cobranca: Awaited<ReturnType<typeof criarCobrancaSeAssinada>>;
   try {

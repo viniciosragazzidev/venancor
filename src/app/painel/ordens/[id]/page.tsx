@@ -19,7 +19,11 @@ import { Card, CardContent } from "@/components/ui/card";
 import { listarClientes } from "@/modules/clientes/actions";
 import { LEMBRETE_ACAO, lembreteDisponivel } from "@/modules/lembretes/regras";
 import { listarOrdens } from "@/modules/ordens/actions";
-import { listarEventosOrdem, obterDownloadsOrdem } from "@/modules/ordens/queries";
+import {
+  listarEventosOrdem,
+  obterDownloadsOrdem,
+  temCobrancaPendente,
+} from "@/modules/ordens/queries";
 import { listarPlanos } from "@/modules/planos/actions";
 
 import { motivoExclusaoDaOrdem } from "@/modules/ordens/exclusao-servico";
@@ -77,9 +81,10 @@ export default async function OrdemDetalhePage({ params }: { params: Promise<{ i
   ]);
   const ordem = ordens.find((item) => item.id === id);
   if (!ordem) notFound();
-  const [eventos, downloads] = await Promise.all([
+  const [eventos, downloads, cobrancaPendente] = await Promise.all([
     listarEventosOrdem(ordem.id),
     obterDownloadsOrdem(ordem.id),
+    temCobrancaPendente(ordem.id),
   ]);
 
   const lembretesEnviados = eventos.filter((evento) => evento.acao === LEMBRETE_ACAO).length;
@@ -110,7 +115,13 @@ export default async function OrdemDetalhePage({ params }: { params: Promise<{ i
         ) : null}
       </div>
 
-      <OrdemAcoes ordemId={ordem.id} status={ordem.status} podeLembrar={podeLembrar} />
+      <OrdemAcoes
+        ordemId={ordem.id}
+        status={ordem.status}
+        podeLembrar={podeLembrar}
+        vencimentoPagamento={ordem.vencimentoPagamento}
+        temCobrancaPendente={cobrancaPendente}
+      />
 
       {ordem.status === "cancelada" ? (
         <ExcluirOrdemCancelada
@@ -127,7 +138,9 @@ export default async function OrdemDetalhePage({ params }: { params: Promise<{ i
           telefone={cliente?.whatsapp ?? null}
           plano={plano?.nome ?? "Plano"}
           valor={formatarCentavos(ordem.valorCobrado)}
-          valorSemDesconto={ordem.desconto > 0 ? formatarCentavos(ordem.valorCobrado + ordem.desconto) : null}
+          valorSemDesconto={
+            ordem.desconto > 0 ? formatarCentavos(ordem.valorCobrado + ordem.desconto) : null
+          }
           formasPagamento={ordem.formasPagamento ?? []}
         />
       ) : null}
@@ -138,7 +151,10 @@ export default async function OrdemDetalhePage({ params }: { params: Promise<{ i
             <Linha rotulo="Mensalidade" valor={formatarCentavos(ordem.valorMensal)} />
             <Linha rotulo="Taxa de adesão" valor={formatarCentavos(ordem.valorAdesao)} />
             {/* Composição: total sem desconto, desconto (só quando existe) e valor a pagar. */}
-            <Linha rotulo="Total sem desconto" valor={formatarCentavos(ordem.valorCobrado + ordem.desconto)} />
+            <Linha
+              rotulo="Total sem desconto"
+              valor={formatarCentavos(ordem.valorCobrado + ordem.desconto)}
+            />
             {ordem.desconto > 0 ? (
               <Linha rotulo="Desconto" valor={`- ${formatarCentavos(ordem.desconto)}`} />
             ) : null}
@@ -162,6 +178,12 @@ export default async function OrdemDetalhePage({ params }: { params: Promise<{ i
             />
             <Linha rotulo="Máximo de parcelas" valor={`${ordem.maxParcelas}x`} />
             <Linha rotulo="Link expira em" valor={formatarDataHora(ordem.expiraEm)} />
+            {ordem.vencimentoPagamento ? (
+              <Linha
+                rotulo="Data de pagamento"
+                valor={ordem.vencimentoPagamento.split("-").reverse().join("/")}
+              />
+            ) : null}
           </dl>
         </Carta>
 

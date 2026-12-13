@@ -29,6 +29,7 @@ import { MAX_ORDENS_EXCLUSAO, motivoBloqueioExclusaoOrdem } from "./exclusao";
 import { ordemParaDuplicacao, type DuplicacaoOrdem } from "./formulario";
 import { urlCliente } from "./link";
 import { decidirLinkAtual } from "./link-estavel";
+import { type DatasNovoLink, VALIDADE_LINK_PADRAO_DIAS, validarDatasNovoLink } from "./novo-link";
 import { criarOrdemComo } from "./criar";
 import {
   criarOrdemSchema,
@@ -49,55 +50,49 @@ export async function criarOrdemNoPainel(
   input: CriarOrdemInput,
 ): Promise<ResultadoAcao<{ ordemId: string; link: string }>> {
   const admin = await requireAdmin();
-  return executarAcaoPainel(
-    "painel.ordem.criar",
-    async () => {
-      const dados = criarOrdemSchema.parse(input);
-      const { ordem, link } = await criarOrdemComo(dados, admin.id);
-      return { ordemId: ordem.id, link };
-    },
-  );
+  return executarAcaoPainel("painel.ordem.criar", async () => {
+    const dados = criarOrdemSchema.parse(input);
+    const { ordem, link } = await criarOrdemComo(dados, admin.id);
+    return { ordemId: ordem.id, link };
+  });
 }
 
 export async function criarOrdensEmLote(
   input: CriarOrdensLoteInput,
 ): Promise<ResultadoAcao<Awaited<ReturnType<typeof executarCriacaoOrdensLote>>>> {
   const admin = await requireAdmin();
-  return executarAcaoPainel(
-    "painel.ordens.criar_lote",
-    async () => {
-      const dados = criarOrdensLoteSchema.parse(input);
-      const { clienteIds, incluirDependentes, ...condicoes } = dados;
-      const clientesEncontrados = await db
-        .select({ id: clientes.id, nome: clientes.nome })
-        .from(clientes)
-        .where(inArray(clientes.id, clienteIds));
-      const porId = new Map(clientesEncontrados.map((cliente) => [cliente.id, cliente]));
-      const validos = clienteIds.flatMap((id) => {
-        const cliente = porId.get(id);
-        return cliente ? [cliente] : [];
-      });
-      const resultado = await executarCriacaoOrdensLote(validos, async (cliente) => {
-        const dependenteIds = incluirDependentes
-          ? (
-              await db
-                .select({ id: dependentes.id })
-                .from(dependentes)
-                .where(eq(dependentes.clienteId, cliente.id))
-            ).map((dependente) => dependente.id)
-          : [];
-        const { ordem } = await criarOrdemComo(
-          { ...condicoes, clienteId: cliente.id, dependenteIds },
-          admin.id,
-        );
-        return { ordemId: ordem.id, numero: ordem.numero };
-      });
-      const ausentes = clienteIds
-        .filter((id) => !porId.has(id))
-        .map((id) => ({ id, nome: "Cliente indisponível", erro: "Cliente não encontrado." }));
-      return { criadas: resultado.criadas, falhas: [...resultado.falhas, ...ausentes] };
-    },
-  );
+  return executarAcaoPainel("painel.ordens.criar_lote", async () => {
+    const dados = criarOrdensLoteSchema.parse(input);
+    const { clienteIds, incluirDependentes, ...condicoes } = dados;
+    const clientesEncontrados = await db
+      .select({ id: clientes.id, nome: clientes.nome })
+      .from(clientes)
+      .where(inArray(clientes.id, clienteIds));
+    const porId = new Map(clientesEncontrados.map((cliente) => [cliente.id, cliente]));
+    const validos = clienteIds.flatMap((id) => {
+      const cliente = porId.get(id);
+      return cliente ? [cliente] : [];
+    });
+    const resultado = await executarCriacaoOrdensLote(validos, async (cliente) => {
+      const dependenteIds = incluirDependentes
+        ? (
+            await db
+              .select({ id: dependentes.id })
+              .from(dependentes)
+              .where(eq(dependentes.clienteId, cliente.id))
+          ).map((dependente) => dependente.id)
+        : [];
+      const { ordem } = await criarOrdemComo(
+        { ...condicoes, clienteId: cliente.id, dependenteIds },
+        admin.id,
+      );
+      return { ordemId: ordem.id, numero: ordem.numero };
+    });
+    const ausentes = clienteIds
+      .filter((id) => !porId.has(id))
+      .map((id) => ({ id, nome: "Cliente indisponível", erro: "Cliente não encontrado." }));
+    return { criadas: resultado.criadas, falhas: [...resultado.falhas, ...ausentes] };
+  });
 }
 
 /**
@@ -112,85 +107,82 @@ export async function excluirOrdensEmMassa(ordemIds: string[]): Promise<
   }>
 > {
   const admin = await requireAdmin();
-  return executarAcaoPainel(
-    "painel.ordens.excluir_lote",
-    async () => {
-      const { ordemIds: ids } = excluirOrdensLoteSchema.parse({ ordemIds: [...new Set(ordemIds)] });
-      return db.transaction(async (tx) => {
-        const excluidas: Array<{ ordemId: string; numero: number }> = [];
-        const puladas: Array<{ ordemId: string; numero?: number; motivo: string }> = [];
-        for (const ordemId of ids) {
-          const [ordem] = await tx
-            .select({ id: ordens.id, numero: ordens.numero, status: ordens.status })
-            .from(ordens)
-            .where(eq(ordens.id, ordemId))
-            .limit(1)
-            .for("update");
-          if (!ordem) {
-            puladas.push({ ordemId, motivo: "Ordem não encontrada." });
-            continue;
-          }
-          const [assinatura] = await tx
-            .select({ id: assinaturas.id })
-            .from(assinaturas)
-            .where(eq(assinaturas.ordemId, ordemId))
-            .limit(1);
-          const [pagamento] = await tx
-            .select({ id: pagamentos.id })
-            .from(pagamentos)
-            .where(eq(pagamentos.ordemId, ordemId))
-            .limit(1);
-          const [consentimento] = await tx
-            .select({ id: consentimentos.id })
-            .from(consentimentos)
-            .where(eq(consentimentos.ordemId, ordemId))
-            .limit(1);
-          const motivo = motivoBloqueioExclusaoOrdem({
-            status: ordem.status as OrdemStatus,
-            assinaturaExiste: Boolean(assinatura),
-            pagamentoExiste: Boolean(pagamento),
-            consentimentoExiste: Boolean(consentimento),
-          });
-          if (motivo) {
-            puladas.push({ ordemId, numero: ordem.numero, motivo });
-            continue;
-          }
-
-          await tx.delete(otpCodigos).where(eq(otpCodigos.ordemId, ordemId));
-          await tx.delete(ordemBeneficiarios).where(eq(ordemBeneficiarios.ordemId, ordemId));
-          await tx.delete(ordemSnapshotPlano).where(eq(ordemSnapshotPlano.ordemId, ordemId));
-          await tx
-            .update(mensagens)
-            .set({ ordemId: null, atualizadoEm: new Date() })
-            .where(eq(mensagens.ordemId, ordemId));
-          const [lead] = await tx
-            .update(leads)
-            .set({ ordemId: null, status: "Aguardando", atualizadoEm: new Date() })
-            .where(eq(leads.ordemId, ordemId))
-            .returning({ id: leads.id });
-          if (lead) {
-            await tx.insert(auditoria).values({
-              entidade: "leads",
-              entidadeId: lead.id,
-              acao: "desvincular_ordem_excluida",
-              ator: `admin:${admin.id}`,
-              metadados: { ordemId, numero: ordem.numero },
-            });
-          }
-          await tx.delete(ordens).where(eq(ordens.id, ordemId));
-          await tx.insert(auditoria).values({
-            entidade: "ordens",
-            entidadeId: ordemId,
-            acao: "excluir_em_massa",
-            ator: `admin:${admin.id}`,
-            metadados: { numero: ordem.numero, status: ordem.status },
-          });
-          excluidas.push({ ordemId, numero: ordem.numero });
+  return executarAcaoPainel("painel.ordens.excluir_lote", async () => {
+    const { ordemIds: ids } = excluirOrdensLoteSchema.parse({ ordemIds: [...new Set(ordemIds)] });
+    return db.transaction(async (tx) => {
+      const excluidas: Array<{ ordemId: string; numero: number }> = [];
+      const puladas: Array<{ ordemId: string; numero?: number; motivo: string }> = [];
+      for (const ordemId of ids) {
+        const [ordem] = await tx
+          .select({ id: ordens.id, numero: ordens.numero, status: ordens.status })
+          .from(ordens)
+          .where(eq(ordens.id, ordemId))
+          .limit(1)
+          .for("update");
+        if (!ordem) {
+          puladas.push({ ordemId, motivo: "Ordem não encontrada." });
+          continue;
         }
-        return { excluidas, puladas };
-      });
-    },
-  );
+        const [assinatura] = await tx
+          .select({ id: assinaturas.id })
+          .from(assinaturas)
+          .where(eq(assinaturas.ordemId, ordemId))
+          .limit(1);
+        const [pagamento] = await tx
+          .select({ id: pagamentos.id })
+          .from(pagamentos)
+          .where(eq(pagamentos.ordemId, ordemId))
+          .limit(1);
+        const [consentimento] = await tx
+          .select({ id: consentimentos.id })
+          .from(consentimentos)
+          .where(eq(consentimentos.ordemId, ordemId))
+          .limit(1);
+        const motivo = motivoBloqueioExclusaoOrdem({
+          status: ordem.status as OrdemStatus,
+          assinaturaExiste: Boolean(assinatura),
+          pagamentoExiste: Boolean(pagamento),
+          consentimentoExiste: Boolean(consentimento),
+        });
+        if (motivo) {
+          puladas.push({ ordemId, numero: ordem.numero, motivo });
+          continue;
+        }
+
+        await tx.delete(otpCodigos).where(eq(otpCodigos.ordemId, ordemId));
+        await tx.delete(ordemBeneficiarios).where(eq(ordemBeneficiarios.ordemId, ordemId));
+        await tx.delete(ordemSnapshotPlano).where(eq(ordemSnapshotPlano.ordemId, ordemId));
+        await tx
+          .update(mensagens)
+          .set({ ordemId: null, atualizadoEm: new Date() })
+          .where(eq(mensagens.ordemId, ordemId));
+        const [lead] = await tx
+          .update(leads)
+          .set({ ordemId: null, status: "Aguardando", atualizadoEm: new Date() })
+          .where(eq(leads.ordemId, ordemId))
+          .returning({ id: leads.id });
+        if (lead) {
+          await tx.insert(auditoria).values({
+            entidade: "leads",
+            entidadeId: lead.id,
+            acao: "desvincular_ordem_excluida",
+            ator: `admin:${admin.id}`,
+            metadados: { ordemId, numero: ordem.numero },
+          });
+        }
+        await tx.delete(ordens).where(eq(ordens.id, ordemId));
+        await tx.insert(auditoria).values({
+          entidade: "ordens",
+          entidadeId: ordemId,
+          acao: "excluir_em_massa",
+          ator: `admin:${admin.id}`,
+          metadados: { numero: ordem.numero, status: ordem.status },
+        });
+        excluidas.push({ ordemId, numero: ordem.numero });
+      }
+      return { excluidas, puladas };
+    });
+  });
 }
 
 /** Loads the original order's conditions to prefill a new, independent proposal. */
@@ -226,7 +218,13 @@ export async function listarOrdens() {
 }
 
 /** Statuses in which the client link is still useful (before signing, or signed waiting for payment). */
-const STATUS_LINK_ATIVO = ["rascunho", "enviada", "visualizada", "assinada", "aguardando_pagamento"] as const;
+const STATUS_LINK_ATIVO = [
+  "rascunho",
+  "enviada",
+  "visualizada",
+  "assinada",
+  "aguardando_pagamento",
+] as const;
 const VALIDADE_LINK_MS = 7 * 86_400_000;
 
 /**
@@ -235,13 +233,22 @@ const VALIDADE_LINK_MS = 7 * 86_400_000;
  * is extended for 7 more days, same link; a link already expired is never reopened (decidirLinkAtual). Only orders created before this change (no stored token)
  * get a new link, once. A new link only comes from "Gerar novo link".
  */
-async function linkAtualComoAdmin(ordemId: string, adminId: string): Promise<{ link: string; novo: boolean }> {
+async function linkAtualComoAdmin(
+  ordemId: string,
+  adminId: string,
+): Promise<{ link: string; novo: boolean }> {
   const [ordem] = await db.select().from(ordens).where(eq(ordens.id, ordemId)).limit(1);
   if (!ordem || !(STATUS_LINK_ATIVO as readonly string[]).includes(ordem.status))
     throw new ErroNegocio("Esta ordem não tem link ativo para o cliente.");
-  const decisao = decidirLinkAtual({ status: ordem.status, expiraEm: ordem.expiraEm, agora: new Date() });
+  const decisao = decidirLinkAtual({
+    status: ordem.status,
+    expiraEm: ordem.expiraEm,
+    agora: new Date(),
+  });
   if (decisao === "vencido")
-    throw new ErroNegocio("Este link venceu. Use \"Gerar novo link\" para mandar um link novo ao cliente.");
+    throw new ErroNegocio(
+      'Este link venceu. Use "Gerar novo link" para mandar um link novo ao cliente.',
+    );
   const token = decifrarToken(ordem.tokenCifrado, ordem.tokenHash);
   if (!token) return { link: await gerarNovoLinkComoAdmin(ordemId, adminId), novo: true };
   if (decisao === "renovar") {
@@ -259,7 +266,45 @@ async function linkAtualComoAdmin(ordemId: string, adminId: string): Promise<{ l
   return { link: urlCliente(token), novo: false };
 }
 
-async function gerarNovoLinkComoAdmin(ordemId: string, adminId: string) {
+/**
+ * New link (the old one stops working). With `datas`, the admin picked when the link expires and,
+ * optionally, the payment due date: pending charges with another due date are cancelled at the
+ * provider so the client generates a new one with the chosen date.
+ */
+async function gerarNovoLinkComoAdmin(ordemId: string, adminId: string, datas?: DatasNovoLink) {
+  let expiraEm = new Date(Date.now() + VALIDADE_LINK_PADRAO_DIAS * 86_400_000);
+  let vencimento: string | null | undefined;
+  if (datas) {
+    const validadas = validarDatasNovoLink(datas);
+    if (!validadas.ok) throw new ErroNegocio(validadas.erro);
+    expiraEm = validadas.expiraEm;
+    vencimento = validadas.vencimento;
+    const [atual] = await db
+      .select({ status: ordens.status })
+      .from(ordens)
+      .where(eq(ordens.id, ordemId))
+      .limit(1);
+    if (!atual || !(STATUS_LINK_ATIVO as readonly string[]).includes(atual.status))
+      throw new ErroNegocio("Esta ordem não está disponível para gerar um novo link.");
+    if (vencimento) {
+      const pendentes = await db
+        .select()
+        .from(pagamentos)
+        .where(and(eq(pagamentos.ordemId, ordemId), eq(pagamentos.status, "pendente")));
+      for (const pagamento of pendentes.filter((p) => p.vencimento !== vencimento)) {
+        if (pagamento.providerPaymentId) {
+          const provider = getPaymentProvider();
+          if (provider.nome !== pagamento.provider)
+            throw new ErroNegocio("O provedor desta cobrança não está configurado.");
+          await provider.cancelarCobranca(pagamento.providerPaymentId);
+        }
+        await db
+          .update(pagamentos)
+          .set({ status: "cancelado", atualizadoEm: new Date() })
+          .where(and(eq(pagamentos.id, pagamento.id), eq(pagamentos.status, "pendente")));
+      }
+    }
+  }
   const { token, hash, cifrado } = gerarToken();
   const link = urlCliente(token);
   const [ordem] = await db
@@ -267,12 +312,11 @@ async function gerarNovoLinkComoAdmin(ordemId: string, adminId: string) {
     .set({
       tokenHash: hash,
       tokenCifrado: cifrado,
-      expiraEm: new Date(Date.now() + 7 * 86_400_000),
+      expiraEm,
+      ...(vencimento !== undefined ? { vencimentoPagamento: vencimento } : {}),
       atualizadoEm: new Date(),
     })
-    .where(
-      and(eq(ordens.id, ordemId), inArray(ordens.status, [...STATUS_LINK_ATIVO])),
-    )
+    .where(and(eq(ordens.id, ordemId), inArray(ordens.status, [...STATUS_LINK_ATIVO])))
     .returning();
   if (!ordem) throw new ErroNegocio("Esta ordem não está disponível para gerar um novo link.");
   await db.insert(auditoria).values({
@@ -280,13 +324,30 @@ async function gerarNovoLinkComoAdmin(ordemId: string, adminId: string) {
     entidadeId: ordemId,
     acao: "regenerar_link",
     ator: `admin:${adminId}`,
+    ...(datas
+      ? { metadados: { expiraEm: expiraEm.toISOString(), vencimentoPagamento: vencimento ?? null } }
+      : {}),
   });
   return link;
 }
 
-export async function gerarNovoLink(ordemId: string): Promise<ResultadoAcao<string>> {
+const datasNovoLinkSchema = z.object({
+  linkAte: z.string(),
+  vencimento: z.string().nullable(),
+});
+
+export async function gerarNovoLink(
+  ordemId: string,
+  datas?: DatasNovoLink,
+): Promise<ResultadoAcao<string>> {
   const admin = await requireAdmin();
-  return executarAcaoPainel("painel.ordem.gerar_link", () => gerarNovoLinkComoAdmin(ordemId, admin.id));
+  return executarAcaoPainel("painel.ordem.gerar_link", () =>
+    gerarNovoLinkComoAdmin(
+      ordemId,
+      admin.id,
+      datas === undefined ? undefined : datasNovoLinkSchema.parse(datas),
+    ),
+  );
 }
 
 async function enviarOrdemComoAdmin(ordemId: string, adminId: string) {
@@ -321,9 +382,13 @@ export async function reenviarOrdem(ordemId: string): Promise<ResultadoAcao<stri
 }
 
 /** Copies the current link (same link already sent); `novo` is true only for old orders without one. */
-export async function copiarLinkOrdem(ordemId: string): Promise<ResultadoAcao<{ link: string; novo: boolean }>> {
+export async function copiarLinkOrdem(
+  ordemId: string,
+): Promise<ResultadoAcao<{ link: string; novo: boolean }>> {
   const admin = await requireAdmin();
-  return executarAcaoPainel("painel.ordem.copiar_link", () => linkAtualComoAdmin(ordemId, admin.id));
+  return executarAcaoPainel("painel.ordem.copiar_link", () =>
+    linkAtualComoAdmin(ordemId, admin.id),
+  );
 }
 
 export async function cancelarOrdem(ordemId: string): Promise<ResultadoAcao<void>> {

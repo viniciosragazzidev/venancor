@@ -1,7 +1,7 @@
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { auditoria } from "@/db/schema";
-import { assinaturas } from "@/db/schema";
+import { assinaturas, pagamentos } from "@/db/schema";
 import { requireAdmin } from "@/lib/require-admin";
 import { getStorageAdapter } from "@/providers/storage";
 
@@ -61,4 +61,15 @@ export async function obterDownloadsOrdem(ordemId: string): Promise<DownloadsOrd
     hashSha256: assinatura.hashSha256,
     assinadoEm: assinatura.assinadoEm.toISOString(),
   };
+}
+
+/** Whether the client already generated a Pix/boleto that is still unpaid (panel "Gerar novo link" hint). */
+export async function temCobrancaPendente(ordemId: string): Promise<boolean> {
+  await requireAdmin();
+  const [linha] = await db
+    .select({ id: pagamentos.id })
+    .from(pagamentos)
+    .where(and(eq(pagamentos.ordemId, ordemId), eq(pagamentos.status, "pendente")))
+    .limit(1);
+  return Boolean(linha);
 }

@@ -32,6 +32,8 @@ export interface DadosOrdemCliente {
   status: OrdemStatus;
   exige_assinatura: boolean;
   expira_em: string;
+  /** "AAAA-MM-DD" chosen by the admin on "Gerar novo link"; null = automatic. */
+  vencimento_pagamento: string | null;
   cliente: { nome: string; cpf: string; whatsapp: string };
   plano: {
     operadora_nome: string;
@@ -189,6 +191,7 @@ export async function resolverToken(
     status: ["rascunho", "enviada"].includes(ordem.status) ? "visualizada" : ordem.status,
     exige_assinatura: ordem.exigeAssinatura,
     expira_em: ordem.expiraEm.toISOString(),
+    vencimento_pagamento: ordem.vencimentoPagamento,
     cliente: { nome: titular.nome, cpf: mascararCpf(titular.cpf), whatsapp: cliente.whatsapp },
     plano: {
       operadora_nome: operadora.nome,

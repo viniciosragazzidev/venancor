@@ -30,7 +30,12 @@ export function formatarTelefone(e164: string): string {
 }
 
 export function formatarData(iso: string): string {
-  return new Intl.DateTimeFormat("pt-BR", { dateStyle: "short" }).format(new Date(iso));
+  // "AAAA-MM-DD" alone is read as UTC midnight, which is the previous day in Brasília.
+  const data = /^\d{4}-\d{2}-\d{2}$/.test(iso) ? new Date(`${iso}T12:00:00Z`) : new Date(iso);
+  return new Intl.DateTimeFormat("pt-BR", {
+    dateStyle: "short",
+    timeZone: "America/Sao_Paulo",
+  }).format(data);
 }
 
 export function formatarDataHora(iso: string): string {

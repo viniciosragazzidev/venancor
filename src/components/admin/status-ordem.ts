@@ -67,8 +67,18 @@ export function rotuloEventoOrdem(acao: string, metadados: Record<string, unknow
       if (de && para) return `${de} → ${para}`;
       return para ? `Status: ${para}` : "Status alterado";
     }
-    case "regenerar_link":
-      return "Link regenerado";
+    case "regenerar_link": {
+      const partes: string[] = [];
+      if (typeof metadados.expiraEm === "string")
+        partes.push(
+          `válido até ${new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeZone: "America/Sao_Paulo" }).format(new Date(metadados.expiraEm))}`,
+        );
+      if (typeof metadados.vencimentoPagamento === "string")
+        partes.push(
+          `pagamento até ${metadados.vencimentoPagamento.split("-").reverse().join("/")}`,
+        );
+      return partes.length ? `Link regenerado (${partes.join(", ")})` : "Link regenerado";
+    }
     case "atualizar":
       return "Ordem atualizada";
     case "lembrete_enviado":
@@ -84,7 +94,8 @@ export function rotuloEventoOrdem(acao: string, metadados: Record<string, unknow
         invalid_postalCode: "CEP inválido",
       };
       const code = typeof metadados.codigo === "string" ? metadados.codigo : "";
-      const metodo = typeof metadados.metodo === "string" ? rotuloMetodoPagamento(metadados.metodo) : null;
+      const metodo =
+        typeof metadados.metodo === "string" ? rotuloMetodoPagamento(metadados.metodo) : null;
       const detalhe = campos[code] ?? "dados do cadastro inválidos";
       return `Pagamento recusado pelo Asaas: ${detalhe}${metodo ? ` (${metodo})` : ""}`;
     }
