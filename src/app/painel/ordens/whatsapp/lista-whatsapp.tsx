@@ -3,14 +3,22 @@
 import { useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CalendarClockIcon, CheckIcon, MessageCircleIcon, PrinterIcon } from "lucide-react";
+import {
+  CalendarClockIcon,
+  CheckIcon,
+  LinkIcon,
+  LoaderCircleIcon,
+  MessageCircleIcon,
+  PrinterIcon,
+} from "lucide-react";
 import { toast } from "sonner";
 
+import { ConfirmDialog } from "@/components/admin/confirm-dialog";
 import { rotuloStatusOrdem } from "@/components/admin/status-ordem";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { valorOuErro } from "@/lib/resultado-acao";
-import { atualizarDatasEmMassa } from "@/modules/ordens/actions";
+import { atualizarDatasEmMassa, gerarLinksQueFaltam } from "@/modules/ordens/actions";
 import type { CobrancaWhatsApp } from "@/modules/ordens/cobranca-whatsapp";
 import type { DatasNovoLink } from "@/modules/ordens/novo-link";
 
@@ -58,6 +66,8 @@ export function ListaWhatsApp({ cobrancas }: { cobrancas: CobrancaWhatsApp[] }) 
   const router = useRouter();
   const [datasAberto, setDatasAberto] = useState(false);
   const [aberturas, setAberturas] = useState(0);
+  const [confirmaLinks, setConfirmaLinks] = useState(false);
+  const [gerandoLinks, setGerandoLinks] = useState(false);
   // "Já chamei" fica só neste navegador: é um apoio para quem está ligando, não um status da ordem.
   const bruto = useSyncExternalStore(assinarChamados, lerChamados, () => "{}");
   const chamados = useMemo<Record<string, true>>(() => {
@@ -98,7 +108,25 @@ export function ListaWhatsApp({ cobrancas }: { cobrancas: CobrancaWhatsApp[] }) 
     }
   }
 
+  async function gerarFaltantes() {
+    setGerandoLinks(true);
+    try {
+      const geradas = valorOuErro(await gerarLinksQueFaltam());
+      toast.success(`${geradas} link(s) gerado(s). Agora todas têm o botão de WhatsApp.`);
+      router.refresh();
+    } catch (erro) {
+      toast.error(
+        erro instanceof Error
+          ? erro.message
+          : "O servidor não confirmou a geração dos links. Atualize a página e tente novamente.",
+      );
+    } finally {
+      setGerandoLinks(false);
+    }
+  }
+
   const comLink = cobrancas.filter((c) => c.whatsappUrl).length;
+  const ilegiveis = cobrancas.filter((c) => c.linkIlegivel).length;
   const jaChamados = cobrancas.filter((c) => chamados[c.ordemId]).length;
 
   return (
@@ -115,6 +143,20 @@ export function ListaWhatsApp({ cobrancas }: { cobrancas: CobrancaWhatsApp[] }) 
           <CalendarClockIcon aria-hidden strokeWidth={1.5} />
           Atualizar datas em massa
         </Button>
+        {ilegiveis ? (
+          <Button
+            className="h-12 rounded-full px-6"
+            onClick={() => setConfirmaLinks(true)}
+            disabled={gerandoLinks}
+          >
+            {gerandoLinks ? (
+              <LoaderCircleIcon aria-hidden className="animate-spin" strokeWidth={1.5} />
+            ) : (
+              <LinkIcon aria-hidden strokeWidth={1.5} />
+            )}
+            Gerar links que faltam ({ilegiveis})
+          </Button>
+        ) : null}
         <Button
           variant="outline"
           className="h-12 rounded-full px-6"
@@ -140,7 +182,7 @@ export function ListaWhatsApp({ cobrancas }: { cobrancas: CobrancaWhatsApp[] }) 
       {comLink < cobrancas.length ? (
         <p className="text-sm text-pretty text-muted-foreground print:hidden">
           {cobrancas.length - comLink} proposta(s) estão sem botão de WhatsApp: o motivo aparece na
-          linha. Se os links venceram, use “Atualizar datas em massa”.
+          linha.
         </p>
       ) : null}
 
@@ -204,6 +246,15 @@ export function ListaWhatsApp({ cobrancas }: { cobrancas: CobrancaWhatsApp[] }) 
           )}
         </CardContent>
       </Card>
+
+      <ConfirmDialog
+        open={confirmaLinks}
+        onOpenChange={setConfirmaLinks}
+        titulo={`Gerar link para ${ilegiveis} proposta(s)?`}
+        descricao="Cada uma ganha um link novo, com as mesmas datas. O link antigo dessas propostas deixa de funcionar, então mande o novo pela mensagem do WhatsApp desta lista."
+        confirmarTexto="Gerar links"
+        onConfirmar={gerarFaltantes}
+      />
 
       <GerarNovoLinkDialog
         key={aberturas}

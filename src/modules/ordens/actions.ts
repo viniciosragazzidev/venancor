@@ -349,6 +349,45 @@ export async function atualizarDatasEmMassa(
   );
 }
 
+/**
+ * New link for every unpaid order whose stored link this server cannot read (orders imported from
+ * another machine on 05/12/2026, or created before 06/11). Keeps each order's dates. The previous
+ * link of those orders stops working.
+ */
+async function gerarLinksQueFaltamComoAdmin(adminId: string): Promise<number> {
+  const alvo = await db
+    .select({ id: ordens.id, tokenHash: ordens.tokenHash, tokenCifrado: ordens.tokenCifrado })
+    .from(ordens)
+    .where(inArray(ordens.status, [...STATUS_LINK_ATIVO]));
+  let geradas = 0;
+  for (const ordem of alvo) {
+    if (decifrarToken(ordem.tokenCifrado, ordem.tokenHash)) continue;
+    const { hash, cifrado } = gerarToken();
+    const [atualizada] = await db
+      .update(ordens)
+      .set({ tokenHash: hash, tokenCifrado: cifrado, atualizadoEm: new Date() })
+      .where(and(eq(ordens.id, ordem.id), eq(ordens.tokenHash, ordem.tokenHash)))
+      .returning({ id: ordens.id });
+    if (!atualizada) continue;
+    await db.insert(auditoria).values({
+      entidade: "ordens",
+      entidadeId: ordem.id,
+      acao: "regenerar_link",
+      ator: `admin:${adminId}`,
+      metadados: { motivo: "link ilegível neste servidor (lista de cobrança)" },
+    });
+    geradas++;
+  }
+  return geradas;
+}
+
+export async function gerarLinksQueFaltam(): Promise<ResultadoAcao<number>> {
+  const admin = await requireAdmin();
+  return executarAcaoPainel("painel.ordens.gerar_links_faltantes", () =>
+    gerarLinksQueFaltamComoAdmin(admin.id),
+  );
+}
+
 async function gerarNovoLinkComoAdmin(ordemId: string, adminId: string, datas?: DatasNovoLink) {
   let expiraEm = new Date(Date.now() + VALIDADE_LINK_PADRAO_DIAS * 86_400_000);
   let vencimento: string | null | undefined;

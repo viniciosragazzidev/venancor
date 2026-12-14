@@ -32,6 +32,8 @@ export interface CobrancaWhatsApp {
   /** wa.me link with the ready message; null when the order needs action in the panel first. */
   whatsappUrl: string | null;
   motivoSemLink: string | null;
+  /** The stored link cannot be read by this server: "Gerar links que faltam" fixes it. */
+  linkIlegivel: boolean;
 }
 
 /**
@@ -66,13 +68,15 @@ export async function listarCobrancasWhatsApp(): Promise<CobrancaWhatsApp[]> {
       return {
         ...base,
         whatsappUrl: null,
-        motivoSemLink: "Ordem antiga: abra a ordem e use “Copiar link” uma vez.",
+        motivoSemLink: "Sem link: use “Gerar links que faltam” no topo da página.",
+        linkIlegivel: true,
       };
     if (decidirLinkAtual({ status: ordem.status, expiraEm: ordem.expiraEm, agora }) === "vencido")
       return {
         ...base,
         whatsappUrl: null,
         motivoSemLink: "Link vencido: abra a ordem e use “Gerar novo link”.",
+        linkIlegivel: false,
       };
     const mensagem = mensagemCobrancaWhatsApp({
       nomeCliente: cliente.nome,
@@ -85,6 +89,11 @@ export async function listarCobrancasWhatsApp(): Promise<CobrancaWhatsApp[]> {
       exigeAssinatura: ordem.exigeAssinatura,
       pagarAte: ordem.vencimentoPagamento,
     });
-    return { ...base, whatsappUrl: linkWhatsApp(cliente.whatsapp, mensagem), motivoSemLink: null };
+    return {
+      ...base,
+      whatsappUrl: linkWhatsApp(cliente.whatsapp, mensagem),
+      motivoSemLink: null,
+      linkIlegivel: false,
+    };
   });
 }
