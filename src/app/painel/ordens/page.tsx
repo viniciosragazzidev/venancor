@@ -1,8 +1,11 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import { MessageCircleIcon } from "lucide-react";
 
 import { AtualizacaoAoVivo } from "@/components/admin/atualizacao-ao-vivo";
 import { PageHeader } from "@/components/admin/page-header";
 import { PollingAsaas } from "@/components/admin/polling-asaas";
+import { Button } from "@/components/ui/button";
 import { listarClientes } from "@/modules/clientes/actions";
 import { listarContratoModelos } from "@/modules/contratos/actions";
 import { listarResumoLembretes } from "@/modules/lembretes/actions";
@@ -40,10 +43,21 @@ export default async function OrdensPage() {
           process.env.ASAAS_ENV !== "production"
         }
       />
-      <PageHeader
-        title="Ordens"
-        description="Propostas criadas para os clientes, com status e link de pagamento."
-      />
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <PageHeader
+          title="Ordens"
+          description="Propostas criadas para os clientes, com status e link de pagamento."
+        />
+        <Button
+          variant="outline"
+          className="h-12 rounded-full px-6"
+          render={<Link href="/painel/ordens/whatsapp" />}
+          nativeButton={false}
+        >
+          <MessageCircleIcon aria-hidden strokeWidth={1.5} />
+          Cobrar no WhatsApp
+        </Button>
+      </div>
       <OrdensTabela
         ordens={ordens}
         clientes={clientes}

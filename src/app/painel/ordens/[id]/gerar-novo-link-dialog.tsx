@@ -40,12 +40,18 @@ export function GerarNovoLinkDialog({
   vencimentoAtual,
   temCobrancaPendente,
   onConfirmar,
+  titulo = "Gerar novo link?",
+  descricao = "Um novo link será criado e copiado. O link anterior deixa de funcionar na hora.",
+  confirmarTexto = "Gerar e copiar",
 }: {
   open: boolean;
   onOpenChange: (aberto: boolean) => void;
   vencimentoAtual: string | null;
   temCobrancaPendente: boolean;
   onConfirmar: (datas: DatasNovoLink) => Promise<boolean>;
+  titulo?: string;
+  descricao?: string;
+  confirmarTexto?: string;
 }) {
   const [datas, setDatas] = useState<DatasNovoLink>(() => valoresIniciais(vencimentoAtual));
   const [erro, setErro] = useState<string | null>(null);
@@ -74,10 +80,8 @@ export function GerarNovoLinkDialog({
       <DialogContent className="gap-0 rounded-3xl">
         <form onSubmit={confirmar}>
           <DialogHeader>
-            <DialogTitle className="text-balance">Gerar novo link?</DialogTitle>
-            <DialogDescription className="text-pretty">
-              Um novo link será criado e copiado. O link anterior deixa de funcionar na hora.
-            </DialogDescription>
+            <DialogTitle className="text-balance">{titulo}</DialogTitle>
+            <DialogDescription className="text-pretty">{descricao}</DialogDescription>
           </DialogHeader>
 
           <div className="flex flex-col gap-4 pt-5">
@@ -137,7 +141,7 @@ export function GerarNovoLinkDialog({
               {enviando ? (
                 <LoaderCircleIcon aria-hidden className="animate-spin" strokeWidth={1.5} />
               ) : null}
-              Gerar e copiar
+              {confirmarTexto}
             </Button>
           </DialogFooter>
         </form>

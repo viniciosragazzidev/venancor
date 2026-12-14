@@ -271,6 +271,84 @@ async function linkAtualComoAdmin(
  * optionally, the payment due date: pending charges with another due date are cancelled at the
  * provider so the client generates a new one with the chosen date.
  */
+/** Cancels (at the provider, then here) unpaid charges whose due date is not `vencimento`. */
+async function cancelarCobrancasComOutraData(ordemId: string, vencimento: string) {
+  const pendentes = await db
+    .select()
+    .from(pagamentos)
+    .where(and(eq(pagamentos.ordemId, ordemId), eq(pagamentos.status, "pendente")));
+  for (const pagamento of pendentes.filter((p) => p.vencimento !== vencimento)) {
+    if (pagamento.providerPaymentId) {
+      const provider = getPaymentProvider();
+      if (provider.nome !== pagamento.provider)
+        throw new ErroNegocio("O provedor desta cobrança não está configurado.");
+      await provider.cancelarCobranca(pagamento.providerPaymentId);
+    }
+    await db
+      .update(pagamentos)
+      .set({ status: "cancelado", atualizadoEm: new Date() })
+      .where(and(eq(pagamentos.id, pagamento.id), eq(pagamentos.status, "pendente")));
+  }
+}
+
+export interface ResultadoDatasEmMassa {
+  atualizadas: number;
+  /** Orders whose old Pix/boleto could not be cancelled: dates changed, old charge still open. */
+  semCancelarCobranca: number[];
+}
+
+/**
+ * Same dates for every unpaid order, keeping each client's link (14/12/2026). Reopens links that
+ * had expired before payment. Pending charges with another due date are cancelled at the provider.
+ */
+async function atualizarDatasEmMassaComoAdmin(
+  datas: DatasNovoLink,
+  adminId: string,
+): Promise<ResultadoDatasEmMassa> {
+  const validadas = validarDatasNovoLink(datas);
+  if (!validadas.ok) throw new ErroNegocio(validadas.erro);
+  const { expiraEm, vencimento } = validadas;
+  const alvo = await db
+    .select({ id: ordens.id, numero: ordens.numero })
+    .from(ordens)
+    .where(inArray(ordens.status, [...STATUS_LINK_ATIVO]));
+  const semCancelarCobranca: number[] = [];
+  if (vencimento)
+    for (const ordem of alvo) {
+      try {
+        await cancelarCobrancasComOutraData(ordem.id, vencimento);
+      } catch (erro) {
+        console.error("[datas em massa] cobrança não cancelada", { ordem: ordem.numero, erro });
+        semCancelarCobranca.push(ordem.numero);
+      }
+    }
+  const atualizadas = await db
+    .update(ordens)
+    .set({ expiraEm, vencimentoPagamento: vencimento, atualizadoEm: new Date() })
+    .where(inArray(ordens.status, [...STATUS_LINK_ATIVO]))
+    .returning({ id: ordens.id });
+  if (atualizadas.length)
+    await db.insert(auditoria).values(
+      atualizadas.map(({ id }) => ({
+        entidade: "ordens",
+        entidadeId: id,
+        acao: "atualizar_datas",
+        ator: `admin:${adminId}`,
+        metadados: { expiraEm: expiraEm.toISOString(), vencimentoPagamento: vencimento },
+      })),
+    );
+  return { atualizadas: atualizadas.length, semCancelarCobranca };
+}
+
+export async function atualizarDatasEmMassa(
+  datas: DatasNovoLink,
+): Promise<ResultadoAcao<ResultadoDatasEmMassa>> {
+  const admin = await requireAdmin();
+  return executarAcaoPainel("painel.ordens.datas_em_massa", () =>
+    atualizarDatasEmMassaComoAdmin(datasNovoLinkSchema.parse(datas), admin.id),
+  );
+}
+
 async function gerarNovoLinkComoAdmin(ordemId: string, adminId: string, datas?: DatasNovoLink) {
   let expiraEm = new Date(Date.now() + VALIDADE_LINK_PADRAO_DIAS * 86_400_000);
   let vencimento: string | null | undefined;
@@ -286,24 +364,7 @@ async function gerarNovoLinkComoAdmin(ordemId: string, adminId: string, datas?: 
       .limit(1);
     if (!atual || !(STATUS_LINK_ATIVO as readonly string[]).includes(atual.status))
       throw new ErroNegocio("Esta ordem não está disponível para gerar um novo link.");
-    if (vencimento) {
-      const pendentes = await db
-        .select()
-        .from(pagamentos)
-        .where(and(eq(pagamentos.ordemId, ordemId), eq(pagamentos.status, "pendente")));
-      for (const pagamento of pendentes.filter((p) => p.vencimento !== vencimento)) {
-        if (pagamento.providerPaymentId) {
-          const provider = getPaymentProvider();
-          if (provider.nome !== pagamento.provider)
-            throw new ErroNegocio("O provedor desta cobrança não está configurado.");
-          await provider.cancelarCobranca(pagamento.providerPaymentId);
-        }
-        await db
-          .update(pagamentos)
-          .set({ status: "cancelado", atualizadoEm: new Date() })
-          .where(and(eq(pagamentos.id, pagamento.id), eq(pagamentos.status, "pendente")));
-      }
-    }
+    if (vencimento) await cancelarCobrancasComOutraData(ordemId, vencimento);
   }
   const { token, hash, cifrado } = gerarToken();
   const link = urlCliente(token);
