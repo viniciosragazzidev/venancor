@@ -1,4 +1,4 @@
-import { and, eq, gte, notInArray } from "drizzle-orm";
+import { and, eq, gte, isNull, notInArray, or } from "drizzle-orm";
 import { z } from "zod";
 import { formatarCentavos } from "@/components/admin/format";
 import { db } from "@/db/client";
@@ -10,6 +10,7 @@ import {
   mensagemParaPainel,
   registrarErroInesperado,
 } from "@/lib/resultado-acao";
+import { mesDe } from "@/modules/ordens/cobranca-mes";
 import { criarOrdemComo } from "@/modules/ordens/criar";
 import { linkWhatsApp, mensagemPropostaWhatsApp } from "@/modules/ordens/mensagem-whatsapp";
 
@@ -156,7 +157,11 @@ async function importarFamilia(
         eq(ordens.clienteId, cliente.id),
         eq(ordens.planoId, dados.planoId),
         notInArray(ordens.status, ["cancelada", "expirada"]),
-        gte(ordens.criadoEm, inicioDoMes()),
+        // Cobrança gerada antes para este mês conta; a gerada neste mês para o próximo, não.
+        or(
+          eq(ordens.competencia, mesDe(new Date())),
+          and(isNull(ordens.competencia), gte(ordens.criadoEm, inicioDoMes())),
+        ),
       ),
     )
     .limit(1);

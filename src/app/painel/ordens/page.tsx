@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { MessageCircleIcon } from "lucide-react";
+import { CalendarPlusIcon, MessageCircleIcon } from "lucide-react";
 
 import { AtualizacaoAoVivo } from "@/components/admin/atualizacao-ao-vivo";
 import { PageHeader } from "@/components/admin/page-header";
@@ -48,15 +48,26 @@ export default async function OrdensPage() {
           title="Ordens"
           description="Propostas criadas para os clientes, com status e link de pagamento."
         />
-        <Button
-          variant="outline"
-          className="h-12 rounded-full px-6"
-          render={<Link href="/painel/ordens/whatsapp" />}
-          nativeButton={false}
-        >
-          <MessageCircleIcon aria-hidden strokeWidth={1.5} />
-          Cobrar no WhatsApp
-        </Button>
+        <div className="flex flex-wrap gap-3">
+          <Button
+            variant="outline"
+            className="h-12 rounded-full px-6"
+            render={<Link href="/painel/ordens/gerar-mes" />}
+            nativeButton={false}
+          >
+            <CalendarPlusIcon aria-hidden strokeWidth={1.5} />
+            Gerar cobranças do mês
+          </Button>
+          <Button
+            variant="outline"
+            className="h-12 rounded-full px-6"
+            render={<Link href="/painel/ordens/whatsapp" />}
+            nativeButton={false}
+          >
+            <MessageCircleIcon aria-hidden strokeWidth={1.5} />
+            Cobrar no WhatsApp
+          </Button>
+        </div>
       </div>
       <OrdensTabela
         ordens={ordens}

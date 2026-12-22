@@ -218,6 +218,8 @@ export const ordens = pgTable(
     diaVencimento: integer("dia_vencimento"),
     /** Due date of the first charge, chosen on "Gerar novo link". Null = 3 days after the client generates it. */
     vencimentoPagamento: date("vencimento_pagamento"),
+    /** Month this order charges for ("AAAA-MM"). Null = the month it was created. */
+    competencia: text("competencia"),
     contratoModeloId: uuid("contrato_modelo_id").references(() => contratoModelos.id),
     status: ordemStatus("status").default("rascunho").notNull(),
     exigeAssinatura: boolean("exige_assinatura").default(true).notNull(),
@@ -248,6 +250,9 @@ export const ordens = pgTable(
   (t) => [
     index("ordens_status_idx").on(t.status),
     index("ordens_cliente_idx").on(t.clienteId),
+    uniqueIndex("ordens_competencia_uq")
+      .on(t.clienteId, t.planoId, t.competencia)
+      .where(sql`${t.competencia} is not null and ${t.status} not in ('cancelada', 'expirada')`),
     check("ordens_max_parcelas_ck", sql`${t.maxParcelas} between 1 and 12`),
     check("ordens_dia_vencimento_ck", sql`${t.diaVencimento} between 1 and 28`),
   ],

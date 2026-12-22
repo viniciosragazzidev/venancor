@@ -28,6 +28,8 @@ export async function criarOrdemComo(
   input: CriarOrdemInput,
   adminId: string,
   transacaoExterna?: TransacaoBanco,
+  /** Monthly charges: the month, and exact dates instead of validadeDias. */
+  mensal?: { competencia: string; expiraEm: Date; vencimentoPagamento: string },
 ) {
   const admin = { id: adminId };
   const dados = criarOrdemSchema.parse(input);
@@ -108,7 +110,7 @@ export async function criarOrdemComo(
     throw new ErroNegocio("Modelo de contrato não pertence ao plano");
   const { token, hash, cifrado } = gerarToken();
   const link = urlCliente(token);
-  const expiraEm = new Date(Date.now() + dados.validadeDias * 86_400_000);
+  const expiraEm = mensal?.expiraEm ?? new Date(Date.now() + dados.validadeDias * 86_400_000);
   const inserirOrdem = async (tx: TransacaoBanco) => {
     const [nova] = await tx
       .insert(ordens)
@@ -130,6 +132,8 @@ export async function criarOrdemComo(
         tokenHash: hash,
         tokenCifrado: cifrado,
         expiraEm,
+        competencia: mensal?.competencia ?? null,
+        vencimentoPagamento: mensal?.vencimentoPagamento ?? null,
         criadaPor: admin.id,
       })
       .returning();

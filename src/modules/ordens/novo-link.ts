@@ -38,16 +38,17 @@ export type DatasNovoLink = { linkAte: string; vencimento: string | null };
 export function validarDatasNovoLink(
   datas: DatasNovoLink,
   agora = new Date(),
+  linkMaxDias = VALIDADE_LINK_MAX_DIAS,
 ): { ok: true; expiraEm: Date; vencimento: string | null } | { ok: false; erro: string } {
   const hoje = hojeSaoPaulo(agora);
   if (!dataValida(datas.linkAte))
     return { ok: false, erro: "Informe a data de expiração do link." };
   if (datas.linkAte < hoje)
     return { ok: false, erro: "A expiração do link não pode ser antes de hoje." };
-  if (datas.linkAte > somarDias(hoje, VALIDADE_LINK_MAX_DIAS))
+  if (datas.linkAte > somarDias(hoje, linkMaxDias))
     return {
       ok: false,
-      erro: `O link pode valer no máximo ${VALIDADE_LINK_MAX_DIAS} dias a partir de hoje.`,
+      erro: `O link pode valer no máximo ${linkMaxDias} dias a partir de hoje.`,
     };
   const vencimento = datas.vencimento?.trim() || null;
   if (vencimento !== null) {

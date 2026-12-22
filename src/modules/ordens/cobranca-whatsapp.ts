@@ -6,6 +6,7 @@ import { clientes, ordens, planos } from "@/db/schema";
 import { requireAdmin } from "@/lib/require-admin";
 import { decifrarToken } from "@/lib/tokens";
 
+import { competenciaDaOrdem } from "./cobranca-mes";
 import { urlCliente } from "./link";
 import { decidirLinkAtual } from "./link-estavel";
 import { mensagemCobrancaWhatsApp } from "./mensagem-cobranca";
@@ -40,7 +41,9 @@ export interface CobrancaWhatsApp {
  * Unpaid orders with a ready WhatsApp message each (link + payment deadline), for the person who
  * calls the clients one by one. Read-only: it never renews or replaces a link.
  */
-export async function listarCobrancasWhatsApp(): Promise<CobrancaWhatsApp[]> {
+export async function listarCobrancasWhatsApp(
+  mes: string | null = null,
+): Promise<CobrancaWhatsApp[]> {
   await requireAdmin();
   const linhas = await db
     .select({ ordem: ordens, cliente: clientes, plano: { nome: planos.nome } })
@@ -50,7 +53,8 @@ export async function listarCobrancasWhatsApp(): Promise<CobrancaWhatsApp[]> {
     .where(and(inArray(ordens.status, [...STATUS_NAO_PAGOS])))
     .orderBy(asc(clientes.nome), asc(ordens.numero));
   const agora = new Date();
-  return linhas.map(({ ordem, cliente, plano }) => {
+  const doMes = mes ? linhas.filter(({ ordem }) => competenciaDaOrdem(ordem) === mes) : linhas;
+  return doMes.map(({ ordem, cliente, plano }) => {
     const valor = formatarCentavos(ordem.valorCobrado);
     const base = {
       ordemId: ordem.id,

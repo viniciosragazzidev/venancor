@@ -68,6 +68,8 @@ export function ListaWhatsApp({ cobrancas }: { cobrancas: CobrancaWhatsApp[] }) 
   const [aberturas, setAberturas] = useState(0);
   const [confirmaLinks, setConfirmaLinks] = useState(false);
   const [gerandoLinks, setGerandoLinks] = useState(false);
+  // As ações em massa valem só para o que está na tela (ex.: só janeiro).
+  const idsDaLista = cobrancas.map((c) => c.ordemId);
   // "Já chamei" fica só neste navegador: é um apoio para quem está ligando, não um status da ordem.
   const bruto = useSyncExternalStore(assinarChamados, lerChamados, () => "{}");
   const chamados = useMemo<Record<string, true>>(() => {
@@ -88,7 +90,9 @@ export function ListaWhatsApp({ cobrancas }: { cobrancas: CobrancaWhatsApp[] }) 
 
   async function atualizarDatas(datas: DatasNovoLink): Promise<boolean> {
     try {
-      const { atualizadas, semCancelarCobranca } = valorOuErro(await atualizarDatasEmMassa(datas));
+      const { atualizadas, semCancelarCobranca } = valorOuErro(
+        await atualizarDatasEmMassa(datas, idsDaLista),
+      );
       toast.success(
         `Datas atualizadas em ${atualizadas} proposta(s). Os links continuam os mesmos.`,
       );
@@ -111,7 +115,7 @@ export function ListaWhatsApp({ cobrancas }: { cobrancas: CobrancaWhatsApp[] }) 
   async function gerarFaltantes() {
     setGerandoLinks(true);
     try {
-      const geradas = valorOuErro(await gerarLinksQueFaltam());
+      const geradas = valorOuErro(await gerarLinksQueFaltam(idsDaLista));
       toast.success(`${geradas} link(s) gerado(s). Agora todas têm o botão de WhatsApp.`);
       router.refresh();
     } catch (erro) {
@@ -263,7 +267,7 @@ export function ListaWhatsApp({ cobrancas }: { cobrancas: CobrancaWhatsApp[] }) 
         vencimentoAtual={null}
         temCobrancaPendente
         onConfirmar={atualizarDatas}
-        titulo="Atualizar datas de todas as não pagas?"
+        titulo="Atualizar datas das propostas desta lista?"
         descricao={`Vale para as ${cobrancas.length} propostas desta lista. Os links continuam os mesmos e voltam a funcionar até a nova data, inclusive os que já tinham vencido.`}
         confirmarTexto="Atualizar todas"
       />

@@ -24,10 +24,18 @@ import { decifrarToken, gerarToken } from "@/lib/tokens";
 import { getMessagingProvider } from "@/providers/messaging";
 import { getPaymentProvider } from "@/providers/payment";
 import { sincronizarPendentesAsaas } from "@/modules/pagamentos/sincronizar-asaas";
-import { executarCriacaoOrdensLote } from "./lote";
+import { executarCriacaoOrdensLote, type ResultadoCriacaoOrdensLote } from "./lote";
 import { MAX_ORDENS_EXCLUSAO, motivoBloqueioExclusaoOrdem } from "./exclusao";
 import { ordemParaDuplicacao, type DuplicacaoOrdem } from "./formulario";
 import { urlCliente } from "./link";
+import {
+  LINK_MES_MAX_DIAS,
+  MAX_ORDENS_MES_POR_CHAMADA,
+  MES_ISO,
+  mesDe,
+  somarMeses,
+} from "./cobranca-mes";
+import { gerarCobrancasDoMesComo } from "./cobranca-mes-servidor";
 import { decidirLinkAtual } from "./link-estavel";
 import { type DatasNovoLink, VALIDADE_LINK_PADRAO_DIAS, validarDatasNovoLink } from "./novo-link";
 import { criarOrdemComo } from "./criar";
@@ -298,11 +306,12 @@ export interface ResultadoDatasEmMassa {
 }
 
 /**
- * Same dates for every unpaid order, keeping each client's link (14/12/2026). Reopens links that
+ * Same dates for the unpaid orders shown in the list, keeping each client's link (14/12/2026). Reopens links that
  * had expired before payment. Pending charges with another due date are cancelled at the provider.
  */
 async function atualizarDatasEmMassaComoAdmin(
   datas: DatasNovoLink,
+  ordemIds: string[],
   adminId: string,
 ): Promise<ResultadoDatasEmMassa> {
   const validadas = validarDatasNovoLink(datas);
@@ -311,7 +320,7 @@ async function atualizarDatasEmMassaComoAdmin(
   const alvo = await db
     .select({ id: ordens.id, numero: ordens.numero })
     .from(ordens)
-    .where(inArray(ordens.status, [...STATUS_LINK_ATIVO]));
+    .where(and(inArray(ordens.id, ordemIds), inArray(ordens.status, [...STATUS_LINK_ATIVO])));
   const semCancelarCobranca: number[] = [];
   if (vencimento)
     for (const ordem of alvo) {
@@ -325,7 +334,7 @@ async function atualizarDatasEmMassaComoAdmin(
   const atualizadas = await db
     .update(ordens)
     .set({ expiraEm, vencimentoPagamento: vencimento, atualizadoEm: new Date() })
-    .where(inArray(ordens.status, [...STATUS_LINK_ATIVO]))
+    .where(and(inArray(ordens.id, ordemIds), inArray(ordens.status, [...STATUS_LINK_ATIVO])))
     .returning({ id: ordens.id });
   if (atualizadas.length)
     await db.insert(auditoria).values(
@@ -342,23 +351,28 @@ async function atualizarDatasEmMassaComoAdmin(
 
 export async function atualizarDatasEmMassa(
   datas: DatasNovoLink,
+  ordemIds: string[],
 ): Promise<ResultadoAcao<ResultadoDatasEmMassa>> {
   const admin = await requireAdmin();
   return executarAcaoPainel("painel.ordens.datas_em_massa", () =>
-    atualizarDatasEmMassaComoAdmin(datasNovoLinkSchema.parse(datas), admin.id),
+    atualizarDatasEmMassaComoAdmin(
+      datasNovoLinkSchema.parse(datas),
+      idsDaListaSchema.parse(ordemIds),
+      admin.id,
+    ),
   );
 }
 
 /**
- * New link for every unpaid order whose stored link this server cannot read (orders imported from
+ * New link for the unpaid orders in the list whose stored link this server cannot read (orders imported from
  * another machine on 05/12/2026, or created before 06/11). Keeps each order's dates. The previous
  * link of those orders stops working.
  */
-async function gerarLinksQueFaltamComoAdmin(adminId: string): Promise<number> {
+async function gerarLinksQueFaltamComoAdmin(ordemIds: string[], adminId: string): Promise<number> {
   const alvo = await db
     .select({ id: ordens.id, tokenHash: ordens.tokenHash, tokenCifrado: ordens.tokenCifrado })
     .from(ordens)
-    .where(inArray(ordens.status, [...STATUS_LINK_ATIVO]));
+    .where(and(inArray(ordens.id, ordemIds), inArray(ordens.status, [...STATUS_LINK_ATIVO])));
   let geradas = 0;
   for (const ordem of alvo) {
     if (decifrarToken(ordem.tokenCifrado, ordem.tokenHash)) continue;
@@ -381,10 +395,10 @@ async function gerarLinksQueFaltamComoAdmin(adminId: string): Promise<number> {
   return geradas;
 }
 
-export async function gerarLinksQueFaltam(): Promise<ResultadoAcao<number>> {
+export async function gerarLinksQueFaltam(ordemIds: string[]): Promise<ResultadoAcao<number>> {
   const admin = await requireAdmin();
   return executarAcaoPainel("painel.ordens.gerar_links_faltantes", () =>
-    gerarLinksQueFaltamComoAdmin(admin.id),
+    gerarLinksQueFaltamComoAdmin(idsDaListaSchema.parse(ordemIds), admin.id),
   );
 }
 
@@ -429,6 +443,40 @@ async function gerarNovoLinkComoAdmin(ordemId: string, adminId: string, datas?: 
       : {}),
   });
   return link;
+}
+
+const idsDaListaSchema = z.array(z.uuid()).min(1).max(1000);
+
+const cobrancasDoMesSchema = z.object({
+  mes: z.string().regex(MES_ISO),
+  linkAte: z.string(),
+  vencimento: z.string(),
+  ordemIds: z.array(z.uuid()).min(1).max(MAX_ORDENS_MES_POR_CHAMADA),
+});
+
+/** Drafts of `mes` copied from the given paid orders of the previous month. Sends nothing. */
+export async function gerarCobrancasDoMes(
+  entrada: z.input<typeof cobrancasDoMesSchema>,
+): Promise<ResultadoAcao<ResultadoCriacaoOrdensLote>> {
+  const admin = await requireAdmin();
+  return executarAcaoPainel("painel.ordens.gerar_mes", async () => {
+    const dados = cobrancasDoMesSchema.parse(entrada);
+    const atual = mesDe(new Date());
+    if (![atual, somarMeses(atual, 1)].includes(dados.mes))
+      throw new ErroNegocio("Só dá para gerar cobranças deste mês ou do próximo.");
+    const datas = validarDatasNovoLink(dados, new Date(), LINK_MES_MAX_DIAS);
+    if (!datas.ok) throw new ErroNegocio(datas.erro);
+    if (!datas.vencimento) throw new ErroNegocio("Informe a data de pagamento.");
+    return gerarCobrancasDoMesComo(
+      {
+        mes: dados.mes,
+        ordemIds: dados.ordemIds,
+        expiraEm: datas.expiraEm,
+        vencimento: datas.vencimento,
+      },
+      admin.id,
+    );
+  });
 }
 
 const datasNovoLinkSchema = z.object({
