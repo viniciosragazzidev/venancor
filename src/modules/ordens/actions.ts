@@ -37,7 +37,21 @@ import {
 } from "./cobranca-mes";
 import { gerarCobrancasDoMesComo } from "./cobranca-mes-servidor";
 import { decidirLinkAtual } from "./link-estavel";
-import { type DatasNovoLink, VALIDADE_LINK_PADRAO_DIAS, validarDatasNovoLink } from "./novo-link";
+import {
+  cobrancaFicaDesatualizada,
+  type EdicaoLote,
+  erroDaEdicao,
+  linkVenceAntes,
+  MAX_EDICAO_POR_CHAMADA,
+  METODOS_PAGAMENTO,
+  podeEditar,
+} from "./edicao-lote";
+import {
+  type DatasNovoLink,
+  fimDoDiaSaoPaulo,
+  VALIDADE_LINK_PADRAO_DIAS,
+  validarDatasNovoLink,
+} from "./novo-link";
 import { criarOrdemComo } from "./criar";
 import {
   criarOrdemSchema,
@@ -279,13 +293,16 @@ async function linkAtualComoAdmin(
  * optionally, the payment due date: pending charges with another due date are cancelled at the
  * provider so the client generates a new one with the chosen date.
  */
-/** Cancels (at the provider, then here) unpaid charges whose due date is not `vencimento`. */
-async function cancelarCobrancasComOutraData(ordemId: string, vencimento: string) {
+/** Cancels (at the provider, then here) the unpaid charges that `cancelar` picks. */
+async function cancelarCobrancasPendentes(
+  ordemId: string,
+  cancelar: (pagamento: typeof pagamentos.$inferSelect) => boolean,
+) {
   const pendentes = await db
     .select()
     .from(pagamentos)
     .where(and(eq(pagamentos.ordemId, ordemId), eq(pagamentos.status, "pendente")));
-  for (const pagamento of pendentes.filter((p) => p.vencimento !== vencimento)) {
+  for (const pagamento of pendentes.filter(cancelar)) {
     if (pagamento.providerPaymentId) {
       const provider = getPaymentProvider();
       if (provider.nome !== pagamento.provider)
@@ -299,68 +316,69 @@ async function cancelarCobrancasComOutraData(ordemId: string, vencimento: string
   }
 }
 
-export interface ResultadoDatasEmMassa {
-  atualizadas: number;
-  /** Orders whose old Pix/boleto could not be cancelled: dates changed, old charge still open. */
-  semCancelarCobranca: number[];
-}
+const edicaoLoteSchema = z.object({
+  vencimento: z.string().optional(),
+  linkAte: z.string().optional(),
+  formasPagamento: z.array(z.enum(METODOS_PAGAMENTO)).optional(),
+});
 
 /**
- * Same dates for the unpaid orders shown in the list, keeping each client's link (14/12/2026). Reopens links that
- * had expired before payment. Pending charges with another due date are cancelled at the provider.
+ * Changes only the given fields of the unpaid orders, keeping each client's link. One failure does
+ * not stop the others; an order whose old Pix/boleto cannot be cancelled is left unchanged.
  */
-async function atualizarDatasEmMassaComoAdmin(
-  datas: DatasNovoLink,
+export async function editarOrdensEmLote(
   ordemIds: string[],
-  adminId: string,
-): Promise<ResultadoDatasEmMassa> {
-  const validadas = validarDatasNovoLink(datas);
-  if (!validadas.ok) throw new ErroNegocio(validadas.erro);
-  const { expiraEm, vencimento } = validadas;
-  const alvo = await db
-    .select({ id: ordens.id, numero: ordens.numero })
-    .from(ordens)
-    .where(and(inArray(ordens.id, ordemIds), inArray(ordens.status, [...STATUS_LINK_ATIVO])));
-  const semCancelarCobranca: number[] = [];
-  if (vencimento)
-    for (const ordem of alvo) {
-      try {
-        await cancelarCobrancasComOutraData(ordem.id, vencimento);
-      } catch (erro) {
-        console.error("[datas em massa] cobrança não cancelada", { ordem: ordem.numero, erro });
-        semCancelarCobranca.push(ordem.numero);
-      }
-    }
-  const atualizadas = await db
-    .update(ordens)
-    .set({ expiraEm, vencimentoPagamento: vencimento, atualizadoEm: new Date() })
-    .where(and(inArray(ordens.id, ordemIds), inArray(ordens.status, [...STATUS_LINK_ATIVO])))
-    .returning({ id: ordens.id });
-  if (atualizadas.length)
-    await db.insert(auditoria).values(
-      atualizadas.map(({ id }) => ({
-        entidade: "ordens",
-        entidadeId: id,
-        acao: "atualizar_datas",
-        ator: `admin:${adminId}`,
-        metadados: { expiraEm: expiraEm.toISOString(), vencimentoPagamento: vencimento },
-      })),
-    );
-  return { atualizadas: atualizadas.length, semCancelarCobranca };
-}
-
-export async function atualizarDatasEmMassa(
-  datas: DatasNovoLink,
-  ordemIds: string[],
-): Promise<ResultadoAcao<ResultadoDatasEmMassa>> {
+  edicao: EdicaoLote,
+): Promise<ResultadoAcao<{ alteradas: number; falhas: ResultadoCriacaoOrdensLote["falhas"] }>> {
   const admin = await requireAdmin();
-  return executarAcaoPainel("painel.ordens.datas_em_massa", () =>
-    atualizarDatasEmMassaComoAdmin(
-      datasNovoLinkSchema.parse(datas),
-      idsDaListaSchema.parse(ordemIds),
-      admin.id,
-    ),
-  );
+  return executarAcaoPainel("painel.ordens.editar_lote", async () => {
+    const ids = z.array(z.uuid()).min(1).max(MAX_EDICAO_POR_CHAMADA).parse(ordemIds);
+    const dados = edicaoLoteSchema.parse(edicao);
+    const erro = erroDaEdicao(dados);
+    if (erro) throw new ErroNegocio(erro);
+    const linhas = await db
+      .select({ ordem: ordens, nome: clientes.nome })
+      .from(ordens)
+      .innerJoin(clientes, eq(clientes.id, ordens.clienteId))
+      .where(inArray(ordens.id, ids));
+    const porId = new Map(linhas.map(({ ordem }) => [ordem.id, ordem]));
+    const mudancas = {
+      ...(dados.vencimento !== undefined ? { vencimentoPagamento: dados.vencimento } : {}),
+      ...(dados.linkAte !== undefined ? { expiraEm: fimDoDiaSaoPaulo(dados.linkAte) } : {}),
+      ...(dados.formasPagamento !== undefined ? { formasPagamento: dados.formasPagamento } : {}),
+    };
+    const { criadas, falhas } = await executarCriacaoOrdensLote(
+      linhas.map(({ ordem, nome }) => ({ id: ordem.id, nome })),
+      async ({ id }) => {
+        const ordem = porId.get(id);
+        if (!ordem || !podeEditar(ordem.status))
+          throw new ErroNegocio("Já foi paga ou cancelada, então não muda mais.");
+        if (linkVenceAntes(ordem, dados))
+          throw new ErroNegocio("O link venceria antes da data de pagamento.");
+        await cancelarCobrancasPendentes(id, (p) => cobrancaFicaDesatualizada(p, dados));
+        await db.transaction(async (tx) => {
+          const [alterada] = await tx
+            .update(ordens)
+            .set({ ...mudancas, atualizadoEm: new Date() })
+            .where(and(eq(ordens.id, id), inArray(ordens.status, [...STATUS_LINK_ATIVO])))
+            .returning({ id: ordens.id });
+          if (!alterada) throw new ErroNegocio("Já foi paga ou cancelada, então não muda mais.");
+          await tx.insert(auditoria).values({
+            entidade: "ordens",
+            entidadeId: id,
+            acao: "editar_lote",
+            ator: `admin:${admin.id}`,
+            metadados: {
+              ...mudancas,
+              ...(mudancas.expiraEm ? { expiraEm: mudancas.expiraEm.toISOString() } : {}),
+            },
+          });
+        });
+        return { ordemId: id, numero: ordem.numero };
+      },
+    );
+    return { alteradas: criadas.length, falhas };
+  });
 }
 
 /**
@@ -417,7 +435,7 @@ async function gerarNovoLinkComoAdmin(ordemId: string, adminId: string, datas?: 
       .limit(1);
     if (!atual || !(STATUS_LINK_ATIVO as readonly string[]).includes(atual.status))
       throw new ErroNegocio("Esta ordem não está disponível para gerar um novo link.");
-    if (vencimento) await cancelarCobrancasComOutraData(ordemId, vencimento);
+    if (vencimento) await cancelarCobrancasPendentes(ordemId, (p) => p.vencimento !== vencimento);
   }
   const { token, hash, cifrado } = gerarToken();
   const link = urlCliente(token);

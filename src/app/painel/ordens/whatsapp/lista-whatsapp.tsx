@@ -18,11 +18,10 @@ import { rotuloStatusOrdem } from "@/components/admin/status-ordem";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { valorOuErro } from "@/lib/resultado-acao";
-import { atualizarDatasEmMassa, gerarLinksQueFaltam } from "@/modules/ordens/actions";
+import { gerarLinksQueFaltam } from "@/modules/ordens/actions";
 import type { CobrancaWhatsApp } from "@/modules/ordens/cobranca-whatsapp";
-import type { DatasNovoLink } from "@/modules/ordens/novo-link";
 
-import { GerarNovoLinkDialog } from "../[id]/gerar-novo-link-dialog";
+import { EditarLoteDialog } from "../editar-lote-dialog";
 
 const CHAVE_CHAMADOS = "medlink:cobranca-whatsapp:chamados";
 const EVENTO_CHAMADOS = "medlink:chamados";
@@ -86,30 +85,6 @@ export function ListaWhatsApp({ cobrancas }: { cobrancas: CobrancaWhatsApp[] }) 
 
   function limparChamados() {
     gravarChamados(null);
-  }
-
-  async function atualizarDatas(datas: DatasNovoLink): Promise<boolean> {
-    try {
-      const { atualizadas, semCancelarCobranca } = valorOuErro(
-        await atualizarDatasEmMassa(datas, idsDaLista),
-      );
-      toast.success(
-        `Datas atualizadas em ${atualizadas} proposta(s). Os links continuam os mesmos.`,
-      );
-      if (semCancelarCobranca.length)
-        toast.warning(
-          `Não consegui cancelar o Pix/boleto antigo das propostas ${semCancelarCobranca.join(", ")}. Gere um novo link nelas.`,
-        );
-      router.refresh();
-      return true;
-    } catch (erro) {
-      toast.error(
-        erro instanceof Error
-          ? erro.message
-          : "O servidor não confirmou a atualização. Atualize a página e tente novamente.",
-      );
-      return false;
-    }
   }
 
   async function gerarFaltantes() {
@@ -260,16 +235,15 @@ export function ListaWhatsApp({ cobrancas }: { cobrancas: CobrancaWhatsApp[] }) 
         onConfirmar={gerarFaltantes}
       />
 
-      <GerarNovoLinkDialog
+      <EditarLoteDialog
         key={aberturas}
         open={datasAberto}
         onOpenChange={setDatasAberto}
-        vencimentoAtual={null}
-        temCobrancaPendente
-        onConfirmar={atualizarDatas}
-        titulo="Atualizar datas das propostas desta lista?"
-        descricao={`Vale para as ${cobrancas.length} propostas desta lista. Os links continuam os mesmos e voltam a funcionar até a nova data, inclusive os que já tinham vencido.`}
-        confirmarTexto="Atualizar todas"
+        ordens={cobrancas.map((c) => ({
+          ordemId: c.ordemId,
+          vencimentoPagamento: c.pagarAte,
+          expiraEm: c.expiraEm,
+        }))}
       />
     </>
   );

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { LoaderCircleIcon, MessageCircleIcon } from "lucide-react";
+import { ListChecksIcon, LoaderCircleIcon, MessageCircleIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { Campo, inputPill } from "@/components/admin/campo";
@@ -162,6 +162,15 @@ export function GerarMes({
             >
               <MessageCircleIcon aria-hidden strokeWidth={1.5} />
               Lista do WhatsApp e PDF
+            </Button>
+            <Button
+              variant="outline"
+              className="h-12 rounded-full px-6"
+              nativeButton={false}
+              render={<Link href={`/painel/ordens/cobrancas?mes=${mes}`} />}
+            >
+              <ListChecksIcon aria-hidden strokeWidth={1.5} />
+              Ver e editar
             </Button>
             <p className="text-sm text-muted-foreground tabular-nums">
               Total {formatarCentavos(total)}

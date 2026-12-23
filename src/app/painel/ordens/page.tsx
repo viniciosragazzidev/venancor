@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { CalendarPlusIcon, MessageCircleIcon } from "lucide-react";
+import { CalendarPlusIcon, ListChecksIcon, MessageCircleIcon } from "lucide-react";
 
 import { AtualizacaoAoVivo } from "@/components/admin/atualizacao-ao-vivo";
 import { PageHeader } from "@/components/admin/page-header";
@@ -49,6 +49,15 @@ export default async function OrdensPage() {
           description="Propostas criadas para os clientes, com status e link de pagamento."
         />
         <div className="flex flex-wrap gap-3">
+          <Button
+            variant="outline"
+            className="h-12 rounded-full px-6"
+            render={<Link href="/painel/ordens/cobrancas" />}
+            nativeButton={false}
+          >
+            <ListChecksIcon aria-hidden strokeWidth={1.5} />
+            Cobranças do mês
+          </Button>
           <Button
             variant="outline"
             className="h-12 rounded-full px-6"

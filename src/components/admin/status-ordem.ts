@@ -68,8 +68,14 @@ export function rotuloEventoOrdem(acao: string, metadados: Record<string, unknow
       return para ? `Status: ${para}` : "Status alterado";
     }
     case "regenerar_link":
+    case "editar_lote":
     case "atualizar_datas": {
-      const titulo = acao === "regenerar_link" ? "Link regenerado" : "Datas atualizadas em massa";
+      const titulos = {
+        regenerar_link: "Link regenerado",
+        editar_lote: "Editada em lote",
+        atualizar_datas: "Datas atualizadas em massa",
+      };
+      const titulo = titulos[acao];
       const partes: string[] = [];
       if (typeof metadados.expiraEm === "string")
         partes.push(
@@ -78,6 +84,10 @@ export function rotuloEventoOrdem(acao: string, metadados: Record<string, unknow
       if (typeof metadados.vencimentoPagamento === "string")
         partes.push(
           `pagamento até ${metadados.vencimentoPagamento.split("-").reverse().join("/")}`,
+        );
+      if (Array.isArray(metadados.formasPagamento))
+        partes.push(
+          metadados.formasPagamento.map((m) => rotuloMetodoPagamento(String(m))).join(", "),
         );
       return partes.length ? `${titulo} (${partes.join(", ")})` : titulo;
     }
